@@ -208,12 +208,19 @@ class SupabaseEnricher:
         This matches "Mission: Impossible - Ghost Protocol" even though the
         stored title has a colon that a plain starts-with check would miss.
         """
-        # Join normalized words with * so any punctuation between them is skipped
+        # Keep the anchored ILIKE filter, but use the longest literal ASCII
+        # word to get a smaller candidate set via the existing trigram index.
         pattern = '*'.join(prefix.split()) + '*'
-        encoded = urllib.parse.quote(pattern, safe='*')
-        url = f'{self.supabase_url}/rest/v1/movies?select=*&title=ilike.{encoded}&limit=50'
+        anchors = re.findall(r'[a-z0-9]{3,}', prefix.lower())
+        anchor = max(reversed(anchors), key=len, default='')
+        params = {'select': '*', 'title': f'ilike.{pattern}', 'limit': 50}
+        route = 'movies'
+        if anchor:
+            route = 'rpc/moviemate_search_movies'
+            params.update(search_query=anchor, search_field='title')
+        url = f'{self.supabase_url}/rest/v1/{route}'
         try:
-            resp = self.supabase_session.get(url, timeout=30)
+            resp = self.supabase_session.get(url, params=params, timeout=30)
             resp.raise_for_status()
             return resp.json()
         except Exception as e:
